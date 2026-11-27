@@ -136,12 +136,18 @@ public class TestPet {
                 assertEquals(respCode, response.getStatusCode(),
                         "Код ответа не совпал с ожидаемым. Ответ: " + responseBody));
 
-        step("Проверка параметров созданного питомца", () -> {
-            Pet createdPet = response.as(Pet.class);
-            assertEquals(newPet.getId(), createdPet.getId(),"id питомца не совпадает с ожидаемым");
-            assertEquals(newPet.getName(), createdPet.getName(),"name питомца не совпадает с ожидаемым");
-            assertEquals(newPet.getStatus(), createdPet.getStatus(),"status питомца не совпадает с ожидаемым");
-        });
+        if (respCode == 200) {
+            step("Проверка параметров созданного питомца", () -> {
+                Pet createdPet = response.as(Pet.class);
+                assertEquals(newPet.getId(), createdPet.getId(), "id питомца не совпадает с ожидаемым");
+                assertEquals(newPet.getName(), createdPet.getName(), "name питомца не совпадает с ожидаемым");
+                assertEquals(newPet.getStatus(), createdPet.getStatus(), "status питомца не совпадает с ожидаемым");
+            });
+        } else {
+            step("Проверить, что текст ответа 'Invalid pet status'", () ->
+                    assertEquals("Invalid pet status", responseBody,
+                            "Текст ответа не совпал с ожидаемым. Получен: " + responseBody));........
+        }
 
     }
 
