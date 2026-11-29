@@ -6,12 +6,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import core.clients.APIClient;
 import models.Booking;
 import io.restassured.response.Response;
+import models.BookingItemById;
+import models.Pet;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 
+import static io.qameta.allure.Allure.step;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class GetBookingTest {
     private APIClient apiClient;
@@ -49,5 +55,24 @@ public class GetBookingTest {
         // Вариант с массивом вместо списка - REST Assured сам вызовет Jackson
         Booking[] bookingsArray = response.as(Booking[].class);
         assertThat(bookingsArray).hasSizeGreaterThan(0);
+    }
+
+    @ParameterizedTest(name = "Проверка BookingItem по id: {0}")
+    @ValueSource(ints = { 6 })
+    public void GetBookingById(int id) {
+        Response response = apiClient.getBookingById(id);
+        String responseBody = response.getBody().asString();
+
+        step("Проверить, что статус-код ответа == 200", () ->
+                assertEquals(200, response.getStatusCode(),
+                        "Код ответа не совпал с ожидаемым. Ответ: " + responseBody));
+
+        step("Проверка, что Имя/Фамилия не пустые", () -> {
+            BookingItemById bookingItem = response.as(BookingItemById.class);
+            assertThat(bookingItem.getFirstname()).isNotBlank();
+            assertThat(bookingItem.getLastname()).isNotBlank();
+        });
+
+
     }
 }
