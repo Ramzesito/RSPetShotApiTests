@@ -4,6 +4,8 @@ import io.qameta.allure.*;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import models.Pet;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -11,15 +13,23 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Stream;
 
 import static io.qameta.allure.Allure.step;
 import static io.restassured.RestAssured.given;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class TestPet {
 
     private static final String BASE_URL = "https://petstore.swagger.rv-school.ru/api/v3";
+    private int petId;
+
+    @BeforeEach
+    public void setUp() {
+        petId = -1;
+    }
 
     @Test
     @Feature("Pet")
@@ -106,26 +116,42 @@ public class TestPet {
     // ПАРАМЕТРИЗОВАННЫЙ ТЕСТ НА ДОБАВЛЕНИЕ ПИТОМЦА
     @ParameterizedTest(name = "Создание питомца со статусом: {2} (id/name = {0}/{1})")
     @CsvSource({
-            "9000, Bobby, available, 200",
-            "9001, Sharik, pending, 200",
-            "9002, Alpha, sold, 200",
-            "9003, Betta, unknown, 404",
+            "Bobby, available, 200, ''",
+            "Sharik, pending, 200, ''",
+            "Alpha, sold, 200, ''",
+            "Betta, unknown, 404, 'Invalid pet status'",
     })
     @Feature("Pet")
     @Severity(SeverityLevel.CRITICAL)
     @Owner("roman shvets")
-    public void testAddNewPet(int id, String name, String status, int respCode) {
+    public void testAddNewPet(String name, String status, int respCode, String respMessage) {
+
+        petId = ThreadLocalRandom.current()
+                .nextInt(1_000_000, Integer.MAX_VALUE);
+        step("Сгенерирован случайный ID для тестирования -> " + petId);
+
+        // Предусловие: такого питомца ещё нет.
+        Response before = given()
+                .accept(ContentType.JSON)
+                .when()
+                .get(BASE_URL + "/pet/" + petId);
+
+        step("Проверка, что питомца с таким ID не существует", () ->
+        assertEquals(404, before.getStatusCode(),
+                "ID должен отсутствовать до создания (а он существует). ID: " + petId
+                        + ", тело: " + before.asString())
+        );
 
         Pet newPet = new Pet();
-        newPet.setId(id);
+        newPet.setId(petId);
         newPet.setName(name);
         newPet.setStatus(status);
         newPet.setPhotoUrls(List.of("URL01", "URL02"));
 
-        Response response = step("Отправить POST-запрос на создание нового питомца", () ->
+        Response response = step("Отправка POST-запроса на создание нового питомца", () ->
                 given()
                         .contentType(ContentType.JSON)
-                        .header("Accept", "application/json")
+                        .accept(ContentType.JSON)
                         .body(newPet)
                         .when()
                         .post(BASE_URL + "/pet"));
@@ -144,13 +170,27 @@ public class TestPet {
                 assertEquals(newPet.getStatus(), createdPet.getStatus(), "status питомца не совпадает с ожидаемым");
             });
         } else {
-            step("Проверить, что текст ответа 'Invalid pet status'", () ->
-                    assertEquals("Invalid pet status", responseBody,
-                            "Текст ответа не совпал с ожидаемым. Получен: " + responseBody));........
-        }
+            // Проверки для отклоненного создания питомца с несуществующим статусом
+            Response after = given()
+                    .accept(ContentType.JSON)
+                    .when()
+                    .get(BASE_URL + "/pet/" + petId);
 
+            step("Перечень проверок для несозданного питомца со статусом = " + status, () ->
+            assertAll(
+                    () -> step("Проверка, что код ответа из тела также == 404", () ->
+                            assertEquals(respCode, response.jsonPath().getInt("code"))),
+                    () -> step("Проверка, что текст ответа из тела == 'Invalid pet status'", () ->
+                            assertEquals(respMessage, response.jsonPath().getString("message"))),
+                    () -> step("Проверка, что питомец не появился после отклоненного создания", () ->
+                            assertEquals(respCode, after.getStatusCode(), "Питомец появился после отклонённого создания. ID: "
+                                    + petId + ", тело GET: " + after.asString())))
+            );
+            petId = -1; // чтобы не запускалась очистка в @AfterEach (питомец и так не создан)
+        }
     }
 
+    //ДАЛЕЕ - второй упрощенный вариант (для сохранения на будущее), когда параметры передаются через объект
     // Данные готовит отдельный статический метод - удобно, когда нужны объекты
     static Stream<Pet> petsToCreate() {
         Pet a = new Pet(); a.setId(1101); a.setName("Rex");  a.setStatus("available");
@@ -167,8 +207,6 @@ public class TestPet {
                 .when()
                 .post(BASE_URL + "/pet");
 
-        //assertEquals(pet.getName(), response.as(Pet.class).getName());
-
         String responseBody = response.getBody().asString();
 
         step("Проверка, что статус-код ответа == 200", () ->
@@ -181,5 +219,25 @@ public class TestPet {
             assertEquals(newPet.getName(), createdPet.getName(),"name питомца не совпадает с ожидаемым");
             assertEquals(newPet.getStatus(), createdPet.getStatus(),"status питомца не совпадает с ожидаемым");
         });
+    }
+
+    @AfterEach
+    public void clearing() {
+        if (petId != -1) {
+            step("Очистка созданного питомца с ID = " + petId, () -> {
+                    Response response = given()
+                            .contentType(ContentType.JSON)
+                            .header("Accept", "application/json")
+                            .when()
+                            .delete(BASE_URL + "/pet/" + petId);
+
+            String responseBody = response.getBody().asString();
+
+            step("Проверка, что статус-код ответа == 200", () ->
+                    assertEquals(200, response.getStatusCode(),
+                            "Код ответа не совпал с ожидаемым. Ответ: " + responseBody));
+            });
+        }
+        petId = -1;
     }
 }
