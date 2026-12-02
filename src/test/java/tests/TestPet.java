@@ -24,11 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 public class TestPet {
 
     private static final String BASE_URL = "https://petstore.swagger.rv-school.ru/api/v3";
-    private int petId;
+    private Integer petIdForCleanup;
 
     @BeforeEach
     public void setUp() {
-        petId = -1;
+        petIdForCleanup = null;
     }
 
     @Test
@@ -126,7 +126,7 @@ public class TestPet {
     @Owner("roman shvets")
     public void testAddNewPet(String name, String status, int respCode, String respMessage) {
 
-        petId = ThreadLocalRandom.current()
+        int petId = ThreadLocalRandom.current()
                 .nextInt(1_000_000, Integer.MAX_VALUE);
         step("Сгенерирован случайный ID для тестирования -> " + petId);
 
@@ -147,6 +147,8 @@ public class TestPet {
         newPet.setName(name);
         newPet.setStatus(status);
         newPet.setPhotoUrls(List.of("URL01", "URL02"));
+
+        petIdForCleanup = petId;
 
         Response response = step("Отправка POST-запроса на создание нового питомца", () ->
                 given()
@@ -186,7 +188,7 @@ public class TestPet {
                             assertEquals(respCode, after.getStatusCode(), "Питомец появился после отклонённого создания. ID: "
                                     + petId + ", тело GET: " + after.asString())))
             );
-            petId = -1; // чтобы не запускалась очистка в @AfterEach (питомец и так не создан)
+            petIdForCleanup = null; // чтобы не запускалась очистка в @AfterEach (питомец и так не создан)
         }
     }
 
@@ -223,13 +225,13 @@ public class TestPet {
 
     @AfterEach
     public void clearing() {
-        if (petId != -1) {
-            step("Очистка созданного питомца с ID = " + petId, () -> {
+        if (petIdForCleanup != null) {
+            step("Очистка созданного питомца с ID = " + petIdForCleanup, () -> {
                     Response response = given()
                             .contentType(ContentType.JSON)
                             .header("Accept", "application/json")
                             .when()
-                            .delete(BASE_URL + "/pet/" + petId);
+                            .delete(BASE_URL + "/pet/" + petIdForCleanup);
 
             String responseBody = response.getBody().asString();
 
@@ -237,7 +239,7 @@ public class TestPet {
                     assertEquals(200, response.getStatusCode(),
                             "Код ответа не совпал с ожидаемым. Ответ: " + responseBody));
             });
+            petIdForCleanup = null;
         }
-        petId = -1;
     }
 }
